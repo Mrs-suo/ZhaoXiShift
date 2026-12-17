@@ -16,6 +16,11 @@ data class Event(val date:LocalDate,val bell:Bell) {
     val key get() = "$date/${bell.shift}/${bell.minute}"
     val time get() = date.atStartOfDay().plusMinutes(bell.minute.toLong())
 }
+fun remainingTime(now:LocalDateTime,at:LocalDateTime):String{
+    val delta=Duration.between(now,at)
+    val seconds=(delta.seconds+if(delta.nano>0)1 else 0).coerceAtLeast(0)
+    return "%02d:%02d:%02d".format(java.util.Locale.ROOT,seconds/3600,seconds/60%60,seconds%60)
+}
 const val RING_DURATION_MS=30_000L
 const val RETRY_DELAY_MS=600_000L
 
@@ -111,17 +116,22 @@ data class Plan(
         }
         return null
     }
+    fun shiftWindow(date:LocalDate):Pair<LocalDateTime,LocalDateTime>?{
+        val shift=shift(date)
+        if(shift==Shift.REST)return null
+        val (a,b)=hours(shift)
+        val begin=date.atStartOfDay().plusMinutes(a.toLong())
+        val end=if(shift==Shift.FULL && b==1440 && handover(date.plusDays(1)))date.plusDays(1).atTime(9,0)
+            else date.atStartOfDay().plusMinutes(b.toLong())
+        return begin to end
+    }
     fun boundary(now:LocalDateTime):Pair<String,LocalDateTime>? {
         val day=now.toLocalDate()
         val candidates=if(groups.isEmpty())overrides.keys.filter{it>=day}.sorted().asSequence()
             else (0L..sequence.size.toLong()*(overrides.size+1L)).asSequence().map(day::plusDays)
         for(date in candidates){
-            val s=shift(date)
             if(handover(date) && now<date.atTime(9,0))return "距下班" to date.atTime(9,0)
-            if(s==Shift.REST) continue
-            val (a,b)=hours(s)
-            val begin=date.atStartOfDay().plusMinutes(a.toLong())
-            val end=if(s==Shift.FULL && b==1440 && handover(date.plusDays(1)))date.plusDays(1).atTime(9,0) else date.atStartOfDay().plusMinutes(b.toLong())
+            val (begin,end)=shiftWindow(date)?:continue
             if(now>=end)continue
             val before=now<begin
             return if(before)"距上班" to begin else "距下班" to end
@@ -130,10 +140,7 @@ data class Plan(
     }
     fun countdown(now:LocalDateTime):String {
         val (label,at)=boundary(now)?:return "暂无上班安排"
-        val delta=Duration.between(now,at)
-        val seconds=delta.seconds+if(delta.nano>0)1 else 0
-        val clock="%02d:%02d:%02d".format(java.util.Locale.ROOT,seconds/3600,seconds/60%60,seconds%60)
-        return "$label  $clock"
+        return label+"  "+remainingTime(now,at)
     }
     fun encode()=JSONObject().apply{
         put("version",2); put("anchor",requireNotNull(anchor).toString()); put("monday",monday)

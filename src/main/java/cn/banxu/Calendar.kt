@@ -50,22 +50,6 @@ internal val labelCache=object:android.util.LruCache<LocalDate,DayCaption>(420){
     }
 }
 
-@Composable private fun LiveCountdown(plan:Plan){
-    var now by remember{mutableStateOf(LocalDateTime.now())}
-    val scope=rememberCoroutineScope()
-    LifecycleResumeEffect(Unit){
-        val ticker=scope.launch{
-            while(isActive){
-                now=LocalDateTime.now()
-                delay(1000L-System.currentTimeMillis()%1000L)
-            }
-        }
-        onPauseOrDispose{ticker.cancel()}
-    }
-    Text(plan.countdown(now),color=colors.primary,fontWeight=FontWeight.SemiBold,
-        style=LocalTextStyle.current.copy(fontFeatureSettings="tnum"))
-}
-
 @Composable private fun MonthStrip(p:Plan,day:LocalDate,today:LocalDate,small:Boolean,select:(LocalDate)->Unit){
     var offset by remember(small){mutableFloatStateOf(0f)}
     val state=rememberDraggableState{offset+=it}
@@ -182,19 +166,8 @@ internal val labelCache=object:android.util.LruCache<LocalDate,DayCaption>(420){
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            ShiftSummary(p,day,today){edit=true}
             Panel{
-                Row(verticalAlignment=Alignment.CenterVertically){
-                    Text(day.label(),Modifier.weight(1f),fontWeight=FontWeight.Bold)
-                    Text(if(day in p.overrides)"临时调班" else "本轮第 ${p.index(day)%p.cycleSize+1} 天",fontSize=13.sp,color=colors.onSurfaceVariant)
-                }
-                Row(Modifier.padding(vertical=11.dp),verticalAlignment=Alignment.CenterVertically){
-                    Text(s.title,fontSize=23.sp,fontWeight=FontWeight.Bold,color=s.text)
-                    Text(p.range(s),Modifier.weight(1f).padding(start=10.dp),fontSize=14.sp)
-                    TextButton({edit=true}){Text("调班")}
-                }
-                if(day==today)LiveCountdown(p)
-                HorizontalDivider(Modifier.padding(top=12.dp),color=colors.outlineVariant)
                 Line("工作闹钟",Icons.Rounded.Alarm,p.events(day).joinToString("  "){it.bell.minute.hm()}.ifEmpty{if(s==Shift.REST)"休息日不响" else "暂无"}.take(23),alarms)
                 Line(p.notes[day]?:"添加备注",Icons.Rounded.EditNote){note=true}
                 Line("周期排班",Icons.Rounded.Autorenew,p.cycleTitle,cycle)

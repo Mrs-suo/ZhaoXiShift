@@ -6,6 +6,15 @@ import org.junit.Assert.*
 import cn.banxu.Shift.*
 
 class RulesTest {
+    @Test fun summaryUsesActualShiftWindow(){
+        val full=d.plusDays(1)
+        assertEquals(full.atStartOfDay() to full.plusDays(1).atTime(9,0),p.shiftWindow(full))
+        assertNull(p.shiftWindow(full.plusDays(1)))
+        assertEquals(full.plusDays(1).atStartOfDay(),p.withRotation(0,Rotation("全天",listOf(FULL),d)).shiftWindow(full)!!.second)
+        val changed=p.copy(hours=mapOf(PM to (810 to 1260)))
+        assertEquals(d.atTime(13,30) to d.atTime(21,0),changed.shiftWindow(d))
+        assertEquals("00:00:00",remainingTime(d.atTime(14,1),d.atTime(14,0)))
+    }
     @Test fun countdownTicksAcrossShiftStart(){
         val day=LocalDate.of(2026,12,18)
         val plan=Plan(anchor=day)
