@@ -1,0 +1,5 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/banxu_sky"/>
+    <foreground android:drawable="@drawable/banxu_day"/>
+    <monochrome android:drawable="@drawable/banxu_mono"/>
+</adaptive-icon>

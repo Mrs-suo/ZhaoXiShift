@@ -1,0 +1,30 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.jks
+.idea/
+
+# Local packages, device previews and debugging notes
+/delivery/
+*.apk
+*.aab
+*.apks
+*.log
+captures/
+.externalNativeBuild/
+.cxx/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Private credentials and signing material
+*.keystore
+*.p12
+*.pem
+*.key
+keystore.properties
+signing.properties
+.env
+.env.*

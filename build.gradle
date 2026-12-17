@@ -1,0 +1,37 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+    id 'org.jetbrains.kotlin.android' version '2.0.21'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21'
+}
+android {
+    namespace 'cn.banxu'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'cn.banxu'
+        minSdk 26
+        targetSdk 35
+        versionCode 14
+        versionName '0.14'
+    }
+    buildFeatures { compose true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+}
+dependencies {
+    implementation 'cn.6tail:lunar:1.7.9'
+    implementation platform('androidx.compose:compose-bom:2024.12.01')
+    implementation 'androidx.activity:activity-compose:1.10.0'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-extended'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
+
+
+if (hasProperty('banxuOutput')) layout.buildDirectory.set(file(banxuOutput))
+else if (System.getProperty('os.name').startsWith('Windows') && !projectDir.path.chars().allMatch { it < 128 }) {
+    // Gradle test workers on Windows/JDK 17 can lose non-ASCII classpath segments.
+    layout.buildDirectory.set(new File(gradle.gradleUserHomeDir, "banxu-build/" + Integer.toHexString(projectDir.path.hashCode())))
+}

@@ -1,0 +1,284 @@
+package cn.banxu
+
+import android.app.*
+import android.content.*
+import android.media.*
+import android.os.*
+import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.runtime.*
+import java.time.*
+
+internal val Context.unlocked get()=getSystemService(UserManager::class.java).isUserUnlocked
+internal val Context.bootStore get()=createDeviceProtectedStorageContext().getSharedPreferences("wake",Context.MODE_PRIVATE)
+val Context.store get()=if(unlocked)getSharedPreferences("local",Context.MODE_PRIVATE) else bootStore
+fun Context.readPlan()=store.getString("plan",null)?.let(Plan::decode)?.individualSwitches()?:Plan()
+val Context.clock get()=getSystemService(AlarmManager::class.java)!!
+val Context.notices get()=getSystemService(NotificationManager::class.java)!!
+val Context.exact get()=Build.VERSION.SDK_INT<31 || clock.canScheduleExactAlarms()
+val Context.visibleAlarm get()=notices.areNotificationsEnabled() && notices.getNotificationChannel("bell")?.importance!=0
+private const val FIRE="cn.banxu.FIRE"
+private const val RETRY="cn.banxu.RETRY"
+private const val SNOOZE="cn.banxu.SNOOZE"
+private const val STOP="cn.banxu.STOP"
+fun Context.home()=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
+internal fun Context.signal(action:String,key:String?=null)=PendingIntent.getBroadcast(this,2,
+    Intent(this,Wake::class.java).setAction(action).apply{
+        if(key!=null)data=android.net.Uri.fromParts("banxu",key,null)
+    },PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+private fun Context.register(events:List<Event>):Boolean {
+    val accepted=mutableListOf<Long>()
+    val previous=bootStore.getStringSet("queue",emptySet()).orEmpty()
+    val queue=events.map{it.key}.toSet()
+    bootStore.edit().putStringSet("queue",queue).apply()
+    clock.cancel(signal(FIRE)) // retire 0.4 single pending intent
+    for(key in previous-queue)clock.cancel(signal(FIRE,key))
+    if(!exact || !visibleAlarm){
+        queue.forEach{clock.cancel(signal(FIRE,it))}
+        booked.value=emptyList()
+        bookingFailure.value=queue.isNotEmpty()
+        return queue.isEmpty()
+    }
+    return try{
+        val show=home()
+        events.forEach{event->
+            val time=event.atMillis()
+            clock.setAlarmClock(AlarmManager.AlarmClockInfo(time,show),signal(FIRE,event.key))
+            accepted.add(time)
+        }
+        true
+    }catch(e:RuntimeException){android.util.Log.e("Banxu","登记失败",e);false}
+    finally{
+        booked.value=accepted.toList()
+        bookingFailure.value=accepted.size!=events.size
+    }
+}
+private const val RETRY_PREFIX="retry:"
+internal val retries=MutableStateFlow<List<BellRetry>>(emptyList())
+internal fun Context.savedRetries()=bootStore.all.mapNotNull{(name,value)->
+    if(name.startsWith(RETRY_PREFIX) && value is Long)BellRetry(name.removePrefix(RETRY_PREFIX),value) else null
+}.sortedBy{it.at}
+
+internal fun Context.cancelRetry(item:BellRetry){
+    bootStore.edit().remove(RETRY_PREFIX+item.source).apply()
+    clock.cancel(signal(RETRY,item.source))
+    retries.value=savedRetries()
+}
+
+private fun Context.refreshRetries(plan:Plan?){
+    val now=System.currentTimeMillis()
+    for(item in savedRetries()){
+        if(!item.valid(plan) || now>=item.at+60_000L || !exact || !visibleAlarm){
+            cancelRetry(item)
+        }else if(item.at>now){
+            runCatching{
+                clock.setAlarmClock(AlarmManager.AlarmClockInfo(item.at,home()),signal(RETRY,item.source))
+            }.onFailure{
+                android.util.Log.e("Banxu","补响登记失败",it)
+                cancelRetry(item)
+            }
+        }
+    }
+    retries.value=savedRetries()
+}
+
+fun Context.schedule(plan:Plan):Boolean{
+    refreshRetries(plan)
+    return register(plan.upcoming(LocalDateTime.now())).also{restoreProbe()}
+}
+
+// Only date, shift and minute are needed before the first unlock.
+internal fun Context.queued()=bootStore.getStringSet("queue",emptySet()).orEmpty().mapNotNull{key->
+    runCatching{
+        val (d,s,m)=key.split('/')
+        Event(LocalDate.parse(d),Bell(Shift.valueOf(s),m.toInt()))
+    }.getOrNull()
+}.sortedBy{it.time}
+
+private fun Context.enqueueRetry(item:BellRetry):Boolean{
+    bootStore.edit().putLong(RETRY_PREFIX+item.source,item.at).apply()
+    refreshRetries(if(unlocked)readPlan() else null)
+    return item in retries.value
+}
+
+// Broadcast delivery and service lifecycle callbacks are serialized on the main thread.
+private var activeAction:Pair<String,(Boolean)->Unit>?=null
+
+class Wake:BroadcastReceiver(){
+    override fun onReceive(c:Context,i:Intent){
+        if(i.action==PROBE){c.receiveProbe(i);return}
+        if(i.action==Intent.ACTION_LOCKED_BOOT_COMPLETED || i.action==Intent.ACTION_TIME_CHANGED ||
+            i.action==Intent.ACTION_MY_PACKAGE_REPLACED)c.restoreProbe(reset=true)
+        if(i.action==STOP || i.action==SNOOZE){
+            val active=activeAction?:return
+            if(i.data?.schemeSpecificPart==active.first)active.second(i.action==SNOOZE)
+            return
+        }
+        val plan=if(c.unlocked)c.readPlan() else null
+        val now=LocalDateTime.now()
+        val pending=c.queued()
+        if(i.action==RETRY){
+            val item=c.savedRetries().find{it.source==i.data?.schemeSpecificPart}
+            if(item!=null && item.due(System.currentTimeMillis())){
+                c.cancelRetry(item)
+                if(c.visibleAlarm && item.valid(plan) && playing.value.isEmpty()){
+                    val label=item.shift.title+" · 再次提醒   "+item.time.toLocalTime().toString().take(5)
+                    runCatching{
+                        c.startForegroundService(Intent(c,Sound::class.java).putExtra("label",label)
+                            .putExtra("retry",true).putExtra("source",item.source))
+                    }.onFailure{android.util.Log.e("Banxu","补响启动失败",it)}
+                }
+            }
+        }
+        if(i.action==FIRE && c.visibleAlarm){
+            val key=i.data?.schemeSpecificPart?:i.getStringExtra("key")
+            val event=(plan?.events(now.toLocalDate())?:pending).find{
+                it.key==key && !it.time.isAfter(now) && now<it.time.plusMinutes(1)
+            }
+            if(event!=null && c.bootStore.getString("last",null)!=event.key){
+                runCatching{
+                    c.startForegroundService(Intent(c,Sound::class.java).putExtra("source",event.key).putExtra("label",
+                        event.bell.shift.title+"   "+event.bell.minute.hm()))
+                    c.bootStore.edit().putString("last",event.key).apply()
+                }.onFailure{android.util.Log.e("Banxu","启动闹钟失败",it)}
+            }
+        }
+        if(plan==null){c.refreshRetries(null);c.register(pending.filter{it.time>now})}
+        else{
+            c.schedule(plan)
+            refreshWidgets(c,plan)
+        }
+    }
+}
+internal val playing=MutableStateFlow("")
+fun Context.alarmBanner(label:String,again:Boolean,token:String,open:PendingIntent):Notification{
+    val time=label.takeLast(5)
+    val probe=label.startsWith(PROBE_LABEL)
+    val shift=if(probe)PROBE_LABEL else work.firstOrNull{label.startsWith(it.title)}?.title?:"工作闹钟"
+    val later=signal(SNOOZE,token)
+    val stop=signal(STOP,token)
+    val config=resources.configuration
+    val width=config.screenWidthDp/config.fontScale.coerceAtLeast(1f)
+    // SystemUI sizes action chips from their text. Reduce padding on narrow screens.
+    val pad=when{
+        width>=390f->"　 "
+        width>=350f->"　"
+        else->""
+    }
+    val right=if(width>=330f)pad+"　" else ""
+    val green=getColor(R.color.alarm_ink)
+    fun accent(text:String,color:Int)=android.text.SpannableString(text).apply{
+        setSpan(android.text.style.ForegroundColorSpan(color),0,length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD),0,length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    val heading=android.text.TextUtils.concat(accent(time,green),"    ",shift)
+    val description=if(probe)"单次试响 · 15 秒后停止" else if(again)"${getString(R.string.app_name)} · 再次提醒" else "${getString(R.string.app_name)} · 稍后再响间隔 10 分钟"
+    return Notification.Builder(this,"bell").setSmallIcon(R.drawable.alarm_status)
+        .setContentTitle(heading).setContentText(description)
+        .setCategory(Notification.CATEGORY_ALARM).setShowWhen(false)
+        .setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(true).setContentIntent(open)
+        .setFullScreenIntent(open,true)
+        .apply{if(!probe)addAction(Notification.Action.Builder(null,accent(pad+"稍后再响"+pad.reversed(),green),later).build())}
+        .addAction(Notification.Action.Builder(null,accent(right+"停止"+right.reversed(),getColor(R.color.alarm_stop_ink)),stop).build())
+        .build()
+}
+
+class Sound:Service(){
+    private var player:MediaPlayer?=null
+    private var backup:ToneGenerator?=null
+    private var lock:PowerManager.WakeLock?=null
+    private val handler=Handler(Looper.getMainLooper())
+    private val beep=object:Runnable{
+        override fun run(){
+            backup?.startTone(ToneGenerator.TONE_PROP_BEEP2,700)
+            handler.postDelayed(this,1500)
+        }
+    }
+    private fun fallback(){
+        if(backup!=null)return
+        runCatching{backup=ToneGenerator(AudioManager.STREAM_ALARM,85);handler.post(beep)}
+            .onFailure{android.util.Log.e("Banxu","备用音不可用",it)}
+    }
+    override fun onBind(i:Intent?)=null
+    override fun onStartCommand(i:Intent?,flags:Int,id:Int):Int{
+        val label=i?.getStringExtra("label")?:return START_NOT_STICKY
+        val probe=i.getBooleanExtra("probe",false)
+        if(probe && playing.value.isNotEmpty()){
+            probeReport(0,"正式闹钟优先，本次自检已跳过")
+            return START_NOT_STICKY
+        }
+        playing.value=label
+        notices.createNotificationChannel(NotificationChannel("bell","上班闹钟",NotificationManager.IMPORTANCE_HIGH).apply{
+            setSound(null,null);lockscreenVisibility=Notification.VISIBILITY_PUBLIC
+        })
+        val open=PendingIntent.getActivity(this,3,Intent(this,Ringing::class.java),PendingIntent.FLAG_IMMUTABLE)
+        val token=java.util.UUID.randomUUID().toString()
+        val source=i.getStringExtra("source")
+        val again=i.getBooleanExtra("retry",false)
+        activeAction=token to {snooze:Boolean->
+            activeAction=null
+            handler.removeCallbacksAndMessages(null)
+            stopSelf()
+            if(snooze){
+                val retry=manualRetry(source,System.currentTimeMillis())
+                val ok=retry!=null && enqueueRetry(retry)
+                say(if(ok)"10 分钟后再次响铃" else "已停止，未能安排补响，请检查班次和闹钟权限")
+            }
+        }
+        startForeground(5,alarmBanner(label,again,token,open))
+        if(lock?.isHeld==true)lock?.release()
+        lock=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Banxu:alarm").apply{acquire(RING_DURATION_MS+5000L)}
+        handler.removeCallbacksAndMessages(null)
+        backup?.release();backup=null
+        player?.release()
+        player=MediaPlayer()
+        runCatching {
+            player!!.apply{
+                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
+                setDataSource(this@Sound,RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
+                isLooping=true
+                setOnErrorListener{_,_,_->if(probe)probeReport(0,"默认铃声出错，已尝试备用音");fallback();true}
+                setOnPreparedListener{mp->
+                    runCatching{
+                        mp.start()
+                        if(probe)probeReport(0,System.currentTimeMillis().localStamp()+" 已启动播放，请确认声音和亮屏")
+                    }.onFailure{if(probe)probeReport(0,"播放失败，已尝试备用音");fallback()}
+                }
+                prepareAsync()
+            }
+        }.onFailure { android.util.Log.e("Banxu","无法播放系统闹钟音",it);if(probe)probeReport(0,"铃声读取失败，已尝试备用音");fallback() }
+        handler.postDelayed({
+            activeAction=null
+            stopSelf()
+            afterTimeout(source,again,System.currentTimeMillis())?.let{enqueueRetry(it)}
+        },if(probe)PROBE_LENGTH else RING_DURATION_MS)
+        return START_NOT_STICKY
+    }
+    override fun onDestroy(){
+        handler.removeCallbacksAndMessages(null);player?.release();backup?.release()
+        if(lock?.isHeld==true)lock?.release()
+        activeAction=null
+        playing.value="";super.onDestroy()
+    }
+}
+class Ringing:ComponentActivity(){
+    override fun onCreate(state:Bundle?){
+        super.onCreate(state)
+        enableEdgeToEdge()
+        if(Build.VERSION.SDK_INT>=27){setShowWhenLocked(true);setTurnScreenOn(true)}
+        else window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        setContent {
+            val label by playing.collectAsState()
+            LaunchedEffect(label){if(label.isEmpty())finish()}
+            fun stop(){stopService(Intent(this@Ringing,Sound::class.java));finish()}
+            BackHandler {stop()}
+            DayTheme{
+                if(label.isNotEmpty())RingFace(label,::stop)
+            }
+        }
+    }
+}
