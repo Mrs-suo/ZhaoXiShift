@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".RingPreview" android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:excludeFromRecents="true" android:taskAffinity="cn.banxu.preview" />
+        <activity android:name=".WidgetPreview" android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:excludeFromRecents="true" android:taskAffinity="cn.banxu.widgets" />
+    </application>
+</manifest>

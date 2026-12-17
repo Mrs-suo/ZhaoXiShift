@@ -129,13 +129,13 @@ internal fun until(next:Event,now:LocalDateTime):String{
                     Spacer(Modifier.height(12.dp))
                     Surface(shape=curve,color=colors.surface,modifier=Modifier.fillMaxWidth()){
                         Column{
-                            EditorLine("所属班次",Modifier.clickable{choosing=!choosing}){
+                            EditorLine("所属班次",Modifier.clickable(enabled=plan.groups.size>1){choosing=!choosing}){
                                 Text(shift.title,color=if(colors.surface.luminance()<.4f)shift.tint else shift.ink,fontWeight=FontWeight.Medium)
-                                Icon(if(choosing)Icons.Rounded.ExpandLess else Icons.Rounded.ChevronRight,null,tint=colors.onSurfaceVariant)
+                                if(plan.groups.size>1)Icon(if(choosing)Icons.Rounded.ExpandLess else Icons.Rounded.ChevronRight,null,tint=colors.onSurfaceVariant)
                             }
                             AnimatedVisibility(choosing){
                                 Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)){
-                                    work.forEach{s->
+                                    plan.groups.forEach{s->
                                         Box(Modifier.weight(1f).clip(tiny).background(if(s==shift)s.chip else colors.background)
                                             .clickable{shift=s;choosing=false}.padding(vertical=12.dp),contentAlignment=Alignment.Center){
                                             Text(s.title,color=if(s==shift)s.text else colors.onSurfaceVariant,fontSize=14.sp)

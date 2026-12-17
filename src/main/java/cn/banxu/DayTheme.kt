@@ -11,7 +11,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 
-private const val SUN_PREF="beijing_daylight"
+internal const val SUN_PREF="beijing_daylight"
 val LocalDaylight=staticCompositionLocalOf{Daylight(0,0)}
 val LocalSunMode=staticCompositionLocalOf<MutableState<Boolean>>{error("缺少主题设置")}
 
@@ -54,4 +54,5 @@ val LocalSunMode=staticCompositionLocalOf<MutableState<Boolean>>{error("缺少�
 
 fun Context.setSunMode(enabled:Boolean){
     store.edit().putBoolean(SUN_PREF,enabled).apply()
+    refreshWidgets(this,readPlan())
 }

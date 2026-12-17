@@ -90,7 +90,7 @@ class MainActivity:ComponentActivity(){
     val access=remember(resume){c.alarmAccess()}
     val activeBell by playing.collectAsState()
     if(activeBell.isNotEmpty())LaunchedEffect(activeBell){c.launch(Intent(c,Ringing::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
-    if(guide)AlarmGuide(access,p.bells.any{it.enabled},{
+    if(guide)AlarmGuide(access,p.bells.any{it.enabled && it.shift in p.groups},{
         scheduled=c.schedule(p)
         resume++
     }){
@@ -183,57 +183,65 @@ class MainActivity:ComponentActivity(){
     }
 }
 @Composable fun Setup(p:Plan,d:LocalDate,save:Save,back:()->Unit){
-    val index=if(p.anchor==null)0 else p.index(d)
-    var first by rememberSaveable{mutableStateOf(index<5)}
-    var pos by rememberSaveable{mutableIntStateOf(if(p.anchor==null)-1 else index%5)}
-    val plan=p.copy(anchor=d.minusDays((pos+(if(first)0 else 5)).toLong()))
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()){
-        Banner(if(first)Shift.PM else Shift.AM,"五天一轮","${androidx.compose.ui.res.stringResource(R.string.app_name)}    /    周期设置")
+    val builtIn=remember(p){p.copy(active=-1)}
+    val index=if(p.anchor==null)0 else builtIn.index(d)
+    var first by rememberSaveable(d){mutableStateOf(index<5)}
+    var pos by rememberSaveable(d){mutableIntStateOf(if(p.anchor==null)-1 else index%5)}
+    var custom by rememberSaveable{mutableStateOf(p.custom!=null)}
+    val holder=androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding()){
+        Banner(if(custom)Shift.FULL else if(first)Shift.PM else Shift.AM,"周期排班","朝夕班表    /    我的模板")
         Column(Modifier.offset(y=(-24).dp)){
-            Panel{
-                Text("本轮第一天上什么班？",fontWeight=FontWeight.Bold,fontSize=19.sp)
-                Text("首日上午、下午交替，第二天全天班，接着休三天",fontSize=13.sp,color=colors.onSurfaceVariant)
-                Row(Modifier.padding(top=16.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                    listOf(Shift.PM,Shift.AM).forEach{s->
-                        val on=first==(s==Shift.PM)
-                        Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(if(on)s.chip else colors.background)
-                            .clickable{first=s==Shift.PM}.padding(14.dp)){
-                            Row{Text(s.title,Modifier.weight(1f),fontWeight=FontWeight.Bold,color=s.text)
-                                if(on)Icon(Icons.Rounded.CheckCircle,null,tint=s.text)}
-                            Text(p.range(s),fontSize=13.sp,color=s.text)
-                        }
+            Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp)
+                .background(colors.surface,curve).padding(5.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                listOf("五天交替","自定义周期").forEachIndexed{i,title->
+                    val selected=custom==(i==1)
+                    val bg by androidx.compose.animation.animateColorAsState(if(selected)colors.primary else colors.surface)
+                    Row(Modifier.weight(1f).clip(curve).background(bg).clickable{custom=i==1}.height(44.dp),
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center){
+                        val ink=if(selected)colors.onPrimary else colors.onSurfaceVariant
+                        Icon(if(i==0)Icons.Rounded.Autorenew else Icons.Rounded.Tune,null,Modifier.size(18.dp),tint=ink)
+                        Text(title,Modifier.padding(start=6.dp),color=ink,fontWeight=FontWeight.SemiBold,fontSize=15.sp)
                     }
                 }
             }
-            Panel{
-                Text("今天是本轮第几天？",fontWeight=FontWeight.Bold,fontSize=19.sp)
-                Text(d.label(),fontSize=13.sp,color=colors.onSurfaceVariant)
-                Row(Modifier.padding(top=15.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                    listOf(if(first)Shift.PM else Shift.AM,Shift.FULL,Shift.REST,Shift.REST,Shift.REST).forEachIndexed{i,s->
-                        val scale by animateFloatAsState(if(i==pos)1.05f else 1f,spring(.5f))
-                        Column(Modifier.weight(1f).scale(scale).clip(tiny).background(if(i==pos)s.ink else s.chip)
-                            .clickable{pos=i}.padding(vertical=12.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                            val col=if(i==pos)Color.White else s.text
-                            Text(if(i==pos)"今天" else "第${i+1}天",color=col,fontSize=12.sp)
-                            Text(s.title,color=col,fontSize=13.sp,fontWeight=FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-            AnimatedVisibility(pos>=0){
+            if(custom){
+                holder.SaveableStateProvider("custom"){CustomCycle(p,d,save)}
+            }else{
                 Panel{
-                    Text("未来 10 天  ·  含临时调班",fontWeight=FontWeight.Bold)
-                    repeat(2){r->Row(Modifier.padding(top=10.dp)){
-                        repeat(5){i->val day=d.plusDays(r*5L+i);val s=plan.shift(day)
-                            Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
-                                Text("${day.monthValue}/${day.dayOfMonth}",fontSize=13.sp)
-                                Text(s.title,color=s.text,fontSize=13.sp)
+                    Text("本轮第一天上什么班？",fontWeight=FontWeight.Bold,fontSize=19.sp)
+                    Text("首日上午、下午交替，第二天全天班，接着休三天",fontSize=13.sp,color=colors.onSurfaceVariant)
+                    Row(Modifier.padding(top=16.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                        listOf(Shift.PM,Shift.AM).forEach{s->
+                            val on=first==(s==Shift.PM)
+                            Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(if(on)s.chip else colors.background)
+                                .clickable{first=s==Shift.PM}.padding(14.dp)){
+                                Row{Text(s.title,Modifier.weight(1f),fontWeight=FontWeight.Bold,color=s.text)
+                                    if(on)Icon(Icons.Rounded.CheckCircle,null,tint=s.text)}
+                                Text(p.range(s),fontSize=13.sp,color=s.text)
                             }
                         }
-                    }}
+                    }
                 }
+                Panel{
+                    Text("今天是本轮第几天？",fontWeight=FontWeight.Bold,fontSize=19.sp)
+                    Text(d.label(),fontSize=13.sp,color=colors.onSurfaceVariant)
+                    Row(Modifier.padding(top=15.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                        listOf(if(first)Shift.PM else Shift.AM,Shift.FULL,Shift.REST,Shift.REST,Shift.REST).forEachIndexed{i,s->
+                            val scale by animateFloatAsState(if(i==pos)1.05f else 1f,spring(.5f))
+                            Column(Modifier.weight(1f).scale(scale).clip(tiny).background(if(i==pos)s.ink else s.chip)
+                                .clickable{pos=i}.padding(vertical=12.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                                val col=if(i==pos)Color.White else s.text
+                                Text(if(i==pos)"今天" else "第${i+1}天",color=col,fontSize=12.sp)
+                                Text(s.title,color=col,fontSize=13.sp,fontWeight=FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+                val plan=builtIn.copy(anchor=d.minusDays((pos+(if(first)0 else 5)).toLong()))
+                if(pos>=0)CyclePreview(plan,d,10)
+                Generate(plan.takeIf{pos>=0},save)
             }
-            Button({save(plan)},Modifier.fillMaxWidth().padding(16.dp).height(55.dp),enabled=pos>=0){Text("生成到日历",fontSize=17.sp)}
             if(p.anchor!=null)TextButton(back,Modifier.align(Alignment.CenterHorizontally)){Text("取消")}
         }
     }

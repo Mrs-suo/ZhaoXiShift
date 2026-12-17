@@ -59,7 +59,7 @@ private fun LocalDate.whenText(today:LocalDate)=
                     val white=androidx.compose.ui.graphics.Color.White
                     Row(verticalAlignment=Alignment.CenterVertically){
                         Text("${c.getString(R.string.app_name)}    /    闹钟",Modifier.weight(1f),color=white,fontWeight=FontWeight.SemiBold,letterSpacing=1.sp)
-                        IconButton({edit(work.firstOrNull{it==p.shift(today)}?:Shift.AM)},Modifier.background(accent.ink.copy(.78f),CircleShape)){
+                        if(p.groups.isNotEmpty())IconButton({edit(p.groups.firstOrNull{it==p.shift(today)}?:p.groups.first())},Modifier.background(accent.ink.copy(.78f),CircleShape)){
                             Icon(Icons.Rounded.Add,"添加闹钟",Modifier.size(29.dp),tint=white)
                         }
                     }
@@ -69,7 +69,7 @@ private fun LocalDate.whenText(today:LocalDate)=
                         !scheduled->"闹钟尚未安排"
                         else->until(next,now)
                     },color=white,fontSize=27.sp,fontWeight=FontWeight.Bold)
-                    Text(if(firstRetry!=null)firstRetry.shift.title+"  ·  仅补响一次" else next?.let{it.date.whenText(today)+"  ·  "+it.bell.shift.title+"  "+it.bell.minute.hm()}?:"选择下方班次添加闹钟",
+                    Text(if(firstRetry!=null)firstRetry.shift.title+"  ·  仅补响一次" else next?.let{it.date.whenText(today)+"  ·  "+it.bell.shift.title+"  "+it.bell.minute.hm()}?:if(p.groups.isEmpty())"当前周期全为休息，不安排闹钟" else "选择下方班次添加闹钟",
                         Modifier.padding(top=5.dp),fontSize=14.sp,color=white)
                 }
             }
@@ -80,7 +80,7 @@ private fun LocalDate.whenText(today:LocalDate)=
             Line("闹钟运行状态",Icons.Rounded.Alarm,access.summary,guide)
             }
         }
-        for(s in work){
+        for(s in p.groups){
             val list=p.bells.filter{it.shift==s}.sortedBy{it.minute}
             item(s.name){
                 Column(Modifier.padding(horizontal=14.dp)){
@@ -115,7 +115,7 @@ private fun LocalDate.whenText(today:LocalDate)=
         }
         item{Text("休息日不响 · 30 秒未关闭，10 分钟后再响一次",Modifier.fillMaxWidth().padding(top=22.dp),textAlign=TextAlign.Center,fontSize=13.sp,color=colors.onSurfaceVariant)}
     }
-    group?.let{s->AlarmEditor(p,s,p.bells.find{it.shift==s && it.minute==editing},now,{group=null},draftTime.intValue.takeIf{it>=0}){save(p.withBell(p.bells.find{it.shift==s && it.minute==editing},it));group=null}}
+    group?.takeIf{it in p.groups}?.let{s->AlarmEditor(p,s,p.bells.find{it.shift==s && it.minute==editing},now,{group=null},draftTime.intValue.takeIf{it>=0}){save(p.withBell(p.bells.find{it.shift==s && it.minute==editing},it));group=null}}
     quick?.let{b->QuickTime(p,b,now,{quick=null},{minute->editing=b.minute;group=b.shift;quick=null;draftTime.intValue=minute},{v->save(p.withBell(b,b.copy(minute=v)));quick=null})}
     disabling?.let{b->
         val event=p.copy(bells=listOf(b)).next(now)

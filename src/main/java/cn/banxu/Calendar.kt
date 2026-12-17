@@ -38,16 +38,34 @@ import kotlin.math.*
 import com.nlf.calendar.Solar
 import com.nlf.calendar.util.HolidayUtil
 
-private val labelCache=object:android.util.LruCache<LocalDate,String>(420){
-    override fun create(key:LocalDate)=lunar(key)
+internal data class DayCaption(val name:String,val special:Boolean)
+internal val labelCache=object:android.util.LruCache<LocalDate,DayCaption>(420){
+    override fun create(key:LocalDate):DayCaption {
+        val s=Solar.fromYmd(key.year,key.monthValue,key.dayOfMonth)
+        val l=s.lunar
+        val h=HolidayUtil.getHoliday(key.year,key.monthValue,key.dayOfMonth)
+        val special=s.festivals.firstOrNull()?:l.festivals.firstOrNull()?:l.jieQi.takeIf{it.isNotBlank()}
+            ?:h?.let{if(it.isWork)"调休班" else "假"}
+        return DayCaption((special?:if(l.day==1)l.monthInChinese+"月" else l.dayInChinese).take(3),special!=null)
+    }
 }
-private fun lunar(d:LocalDate):String {
-    val s=Solar.fromYmd(d.year,d.monthValue,d.dayOfMonth)
-    val l=s.lunar
-    val h=HolidayUtil.getHoliday(d.year,d.monthValue,d.dayOfMonth)
-    return (s.festivals.firstOrNull()?:l.festivals.firstOrNull()?:l.jieQi.takeIf{it.isNotBlank()}
-        ?:if(h!=null && !h.isWork)"假" else if(l.day==1)l.monthInChinese+"月" else l.dayInChinese).take(3)
+
+@Composable private fun LiveCountdown(plan:Plan){
+    var now by remember{mutableStateOf(LocalDateTime.now())}
+    val scope=rememberCoroutineScope()
+    LifecycleResumeEffect(Unit){
+        val ticker=scope.launch{
+            while(isActive){
+                now=LocalDateTime.now()
+                delay(1000L-System.currentTimeMillis()%1000L)
+            }
+        }
+        onPauseOrDispose{ticker.cancel()}
+    }
+    Text(plan.countdown(now),color=colors.primary,fontWeight=FontWeight.SemiBold,
+        style=LocalTextStyle.current.copy(fontFeatureSettings="tnum"))
 }
+
 @Composable private fun MonthStrip(p:Plan,day:LocalDate,today:LocalDate,small:Boolean,select:(LocalDate)->Unit){
     var offset by remember(small){mutableFloatStateOf(0f)}
     val state=rememberDraggableState{offset+=it}
@@ -73,9 +91,9 @@ private fun lunar(d:LocalDate):String {
                 val first=if(small)date.minusDays(((date.dayOfWeek.value-(if(p.monday)1 else 0))%7).toLong()) else date.gridStart(p.monday)
                 val rows=if(small)1 else ((date.withDayOfMonth(date.lengthOfMonth()).toEpochDay()-first.toEpochDay())/7+1).toInt()
                 key(first,small){
-                    var labels by remember(first,rows){mutableStateOf(emptyList<String>())}
+                    var labels by remember(first,rows){mutableStateOf(emptyList<DayCaption>())}
                     LaunchedEffect(first,rows){
-                        labels=withContext(Dispatchers.Default){List(rows*7){labelCache.get(first.plusDays(it.toLong())).orEmpty()}}
+                        labels=withContext(Dispatchers.Default){List(rows*7){requireNotNull(labelCache.get(first.plusDays(it.toLong())))}}
                     }
                     val dates=remember(first,rows){List(rows*7){first.plusDays(it.toLong())}}
                     val palette=colors
@@ -100,7 +118,8 @@ private fun lunar(d:LocalDate):String {
                             if(active)drawRoundRect(sh.ink,Offset(x-cw*.48f,y-ch*.48f),Size(.96f*cw,.96f*ch),CornerRadius(12.dp.toPx()))
                             text(d.dayOfMonth.toString(),17,-.27f,if(d==today)palette.primary else palette.onSurface)
                             if(d in p.notes)drawCircle(if(active)Color.White else palette.primary,2.dp.toPx(),Offset(x+cw*.32f,y-ch*.37f))
-                            text(if(d==today)"今天" else labels.getOrNull(index).orEmpty(),10,.004f,palette.onSurfaceVariant)
+                            val caption=labels.getOrNull(index)
+                            text(caption?.name.orEmpty(),10,.004f,if(caption?.special==true)palette.tertiary else palette.onSurfaceVariant)
                             drawRoundRect(if(active)Color.White.copy(.18f) else chips[sh.ordinal].copy(alpha=opacity),Offset(x-cw*.45f,y+ch*.15f),Size(.9f*cw,.27f*ch),CornerRadius(6.dp.toPx()))
                             text(p.shift(d).title,11,.285f,inks[sh.ordinal])
                         }
@@ -167,18 +186,18 @@ private fun lunar(d:LocalDate):String {
             Panel{
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text(day.label(),Modifier.weight(1f),fontWeight=FontWeight.Bold)
-                    Text(if(day in p.overrides)"临时调班" else "本轮第 ${p.index(day)%5+1} 天",fontSize=13.sp,color=colors.onSurfaceVariant)
+                    Text(if(day in p.overrides)"临时调班" else "本轮第 ${p.index(day)%p.cycleSize+1} 天",fontSize=13.sp,color=colors.onSurfaceVariant)
                 }
                 Row(Modifier.padding(vertical=11.dp),verticalAlignment=Alignment.CenterVertically){
                     Text(s.title,fontSize=23.sp,fontWeight=FontWeight.Bold,color=s.text)
                     Text(p.range(s),Modifier.weight(1f).padding(start=10.dp),fontSize=14.sp)
                     TextButton({edit=true}){Text("调班")}
                 }
-                if(day==today)AnimatedContent(p.countdown(now)){Text(it,color=colors.primary,fontWeight=FontWeight.SemiBold)}
+                if(day==today)LiveCountdown(p)
                 HorizontalDivider(Modifier.padding(top=12.dp),color=colors.outlineVariant)
                 Line("工作闹钟",Icons.Rounded.Alarm,p.events(day).joinToString("  "){it.bell.minute.hm()}.ifEmpty{if(s==Shift.REST)"休息日不响" else "暂无"}.take(23),alarms)
                 Line(p.notes[day]?:"添加备注",Icons.Rounded.EditNote){note=true}
-                Line("周期排班",Icons.Rounded.Autorenew,"5 天一轮",cycle)
+                Line("周期排班",Icons.Rounded.Autorenew,p.cycleTitle,cycle)
             }
         }
     }

@@ -70,7 +70,7 @@ private fun Context.pick(t:Int,dark:Boolean,save:(Int)->Unit){
             Text(if(mode.value)"今天  ${sun.rise.hm()} 转浅色 · ${sun.set.hm()} 转深色" else "当前跟随系统外观",fontSize=13.sp,color=colors.onSurfaceVariant)
         }
         Panel{
-            Line("周期排班",Icons.Rounded.Autorenew,"5 天交替",cycle)
+            Line("周期排班",Icons.Rounded.Autorenew,p.cycleTitle,cycle)
             Line("每周第一天",Icons.Rounded.CalendarToday,if(p.monday)"星期一" else "星期日"){save(p.copy(monday=!p.monday))}
         }
         Panel{

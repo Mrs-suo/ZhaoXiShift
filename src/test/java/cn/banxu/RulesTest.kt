@@ -6,6 +6,29 @@ import org.junit.Assert.*
 import cn.banxu.Shift.*
 
 class RulesTest {
+    @Test fun countdownTicksAcrossShiftStart(){
+        val day=LocalDate.of(2026,12,18)
+        val plan=Plan(anchor=day)
+        assertEquals("距上班  00:00:02",plan.countdown(day.atTime(13,59,58,500000000)))
+        assertEquals("距上班  00:00:01",plan.countdown(day.atTime(13,59,59)))
+        assertEquals("距下班  08:00:00",plan.countdown(day.atTime(14,0)))
+    }
+    @Test fun widgetPeriods(){
+        val sunday=LocalDate.of(2026,5,31)
+        val month=WidgetPeriod.MONTH.days(sunday,true)
+        assertEquals(35,month.size) // May starts on Friday and ends on Sunday.
+        assertEquals(sunday,month.last())
+        assertEquals(42,WidgetPeriod.MONTH.days(sunday,false).size)
+        val week=WidgetPeriod.WEEK.days(d,true)
+        assertEquals(7,week.size)
+        assertEquals(LocalDate.of(2026,12,28),week.first())
+        val both=WidgetPeriod.TWO_WEEKS.days(d,true)
+        assertEquals(week,both.take(7))
+        assertEquals(14,both.size)
+        assertEquals(LocalDate.of(2027,1,10),both.last())
+        assertEquals(WidgetPeriod.MONTH,WidgetPeriod.TWO_WEEKS.next(1))
+        assertEquals(WidgetPeriod.TWO_WEEKS,WidgetPeriod.MONTH.next(-1))
+    }
     val d=LocalDate.of(2026,12,31)
     val p=Plan(anchor=d,bells=listOf(Bell(AM,370),Bell(PM,370),Bell(AM,375),Bell(FULL,0)))
     @Test fun singleRetryAfterTimeout(){
@@ -93,6 +116,47 @@ class RulesTest {
         assertNull(nextBooking(times,100L,110L,true))
         assertNull(nextBooking(emptyList(),0L,20L,false))
         assertEquals("检查通知",AlarmAccess(true,true,true,null,false,true).summary)
+    }
+    @Test fun customPeriodFollowsSelectedDayAndRestoresGroups(){
+        val custom=p.withRotation(0,Rotation("做一休二",listOf(FULL,REST,REST),d.minusDays(1)))
+        assertEquals(listOf(FULL),custom.groups)
+        assertEquals(1,custom.index(d))
+        assertEquals(FULL,custom.shift(d.minusDays(1)))
+        assertEquals(FULL,custom.shift(d.plusDays(2)))
+        assertFalse(custom.handover(d))
+        assertEquals("距上班" to d.plusDays(2).atStartOfDay(),custom.boundary(d.atStartOfDay()))
+        assertTrue(custom.upcoming(d.atStartOfDay()).all{it.bell.shift==FULL})
+        val override=custom.copy(overrides=mapOf(d to PM))
+        assertTrue(override.events(d).isEmpty())
+        assertFalse(BellRetry(p.events(d).single().key,d.atTime(6,20).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()).valid(override))
+        val morning=custom.withRotation(1,Rotation("只上上午",listOf(AM),d))
+        assertEquals(listOf(AM),morning.groups)
+        assertEquals(2,morning.events(d).size)
+        assertEquals(custom,morning.copy(rotations=morning.rotations.take(1),active=0))
+        val restored=Plan.decode(morning.encode())
+        assertEquals(morning,restored)
+        assertEquals(p.upcoming(d.atStartOfDay()),restored.copy(active=-1).upcoming(d.atStartOfDay()))
+    }
+    @Test fun sparseAndAllRestRotations(){
+        val custom=p.withRotation(0,Rotation("长周期",List(14){REST}+PM,d))
+        val skip=custom.events(d.plusDays(14)).single()
+        val adjusted=custom.copy(skips=setOf(skip.key),overrides=mapOf(d.plusDays(29) to REST))
+        assertEquals(d.plusDays(44),adjusted.next(d.atStartOfDay())!!.date)
+        assertEquals(d.plusDays(44).atTime(14,0),adjusted.boundary(d.plusDays(15).atStartOfDay())!!.second)
+        val off=p.withRotation(0,Rotation("假期",listOf(REST),d))
+        assertTrue(off.groups.isEmpty())
+        assertTrue(off.upcoming(d.atStartOfDay()).isEmpty())
+        assertNull(off.boundary(d.atStartOfDay()))
+        assertEquals("暂无上班安排",off.countdown(d.atStartOfDay()))
+        assertEquals(d.plusDays(50).atTime(7,0),off.copy(overrides=mapOf(d.plusDays(50) to AM)).boundary(d.atStartOfDay())!!.second)
+    }
+    @Test fun legacyBackupAndInvalidRotations(){
+        val old=org.json.JSONObject(p.encode()).apply{put("version",1);remove("rotations");remove("active")}
+        assertEquals(p,Plan.decode(old.toString()))
+        assertTrue(runCatching{Plan.decode(org.json.JSONObject(p.encode()).put("active",3).toString())}.isFailure)
+        assertTrue(runCatching{Rotation("空",emptyList(),d)}.isFailure)
+        val a=Rotation("早班",listOf(AM,REST),d)
+        assertTrue(runCatching{p.withRotation(0,a).withRotation(1,a)}.isFailure)
     }
     @Test fun cycle(){
         val order=listOf(PM,FULL,REST,REST,REST,AM,FULL,REST,REST,REST)

@@ -5,7 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -14,7 +14,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
@@ -23,30 +23,30 @@ import androidx.compose.ui.unit.*
 import java.time.LocalDate
 import kotlin.math.*
 
-@Composable fun RingFace(label:String,stop:()->Unit){
-    val shift=work.firstOrNull{label.startsWith(it.title)}?:Shift.AM
+@Composable fun RingFace(label:String,stop:()->Unit,snooze:()->Unit){
+    val probe=label.startsWith(PROBE_LABEL)
     val night=isSystemInDarkTheme()
     val view=LocalView.current
     SideEffect{
         (view.context as? android.app.Activity)?.let{
             androidx.core.view.WindowCompat.getInsetsController(it.window,view).apply{
-                isAppearanceLightStatusBars=false
-                isAppearanceLightNavigationBars=false
+                isAppearanceLightStatusBars=!night
+                isAppearanceLightNavigationBars=!night
             }
         }
     }
-    val date=remember(label){LocalDate.now().label()}
+    val date=remember(label){LocalDate.now().label().replace("周","星期")}
     val motion=rememberInfiniteTransition()
     val beat=motion.animateFloat(0f,1f,infiniteRepeatable(tween(1900,easing=LinearEasing)))
     var drag by remember(label){mutableFloatStateOf(0f)}
     var held by remember(label){mutableStateOf(false)}
     val back=animateFloatAsState(if(held)drag else 0f,if(held)snap() else spring(.68f,430f))
-    val done by remember{derivedStateOf{held && drag>=1f}}
+    val done by remember(label){derivedStateOf{held && drag>=1f}}
     val stopNow by rememberUpdatedState(stop)
     BoxWithConstraints(Modifier.fillMaxSize().pointerInput(label){
         val limit=min(88.dp.toPx(),size.height*.18f)
         awaitEachGesture {
-            val down=awaitFirstDown()
+            val down=awaitFirstDown(requireUnconsumed=false)
             val distance=if(down.position.y>=size.height*.5f) min(limit,48.dp.toPx()) else limit
             try {
                 while(true){
@@ -75,114 +75,91 @@ import kotlin.math.*
             }
         }
     }){
-        val height=maxHeight
-        val wide=maxWidth>maxHeight
-        val compact=maxHeight<620.dp || wide
-        Lake(shift,night,wide)
-        val digitSize=with(LocalDensity.current){minOf(maxWidth*(if(wide).135f else .245f),maxHeight*.17f,114.dp).toSp()}
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)){
-            Column(Modifier.align(if(wide)Alignment.CenterStart else Alignment.TopCenter)
-                .fillMaxWidth(if(wide).54f else 1f).padding(top=if(wide)0.dp else height*(if(compact).022f else .072f)),
-                horizontalAlignment=Alignment.CenterHorizontally){
-                Row(Modifier.background(Color.White.copy(.14f),CircleShape).border(1.dp,Color.White.copy(.22f),CircleShape)
-                    .padding(horizontal=16.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically){
-                    Canvas(Modifier.size(18.dp)){
-                        repeat(5){i->
-                            val x=size.width*(i+.5f)/5
-                            val a=size.height*(.13f+.29f*abs(sin(beat.value*12.566f+i*1.08f)))
-                            drawLine(Color.White,Offset(x,center.y-a),Offset(x,center.y+a),2.dp.toPx(),StrokeCap.Round)
-                        }
-                    }
-                    Text(if(label.startsWith(PROBE_LABEL))PROBE_LABEL else shift.title,Modifier.padding(start=9.dp),color=Color.White,fontSize=15.sp,fontWeight=FontWeight.Medium)
-                }
-                Text(label.takeLast(5),Modifier.padding(top=if(compact)2.dp else 10.dp),color=Color.White,
-                    fontSize=digitSize,lineHeight=digitSize*1.12f,letterSpacing=digitSize*(-.045f),fontWeight=FontWeight.Light,
-                    style=LocalTextStyle.current.copy(fontFeatureSettings="tnum"),maxLines=1)
-                Text(date,color=Color.White,fontSize=16.sp,letterSpacing=1.sp)
+        Mist(night)
+        val ink=if(night) Color(0xfff1f5ff) else Color(0xff182e49)
+        val glass=if(night) Color.White.copy(.15f) else Color.White.copy(.52f)
+        val secondary=ink.copy(.82f)
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)){
+            val wide=maxWidth>maxHeight
+            val compact=maxHeight<520.dp
+            val digits=with(LocalDensity.current){
+                minOf(maxWidth*(if(wide).15f else .265f),maxHeight*.19f,134.dp).toSp()
             }
-            Column(Modifier.align(if(wide)Alignment.CenterEnd else Alignment.BottomCenter)
-                .fillMaxWidth(if(wide).45f else 1f).padding(bottom=if(compact)12.dp else height*.065f),
+            Column(Modifier.align(if(wide) Alignment.CenterStart else Alignment.TopCenter)
+                .fillMaxWidth(if(wide).52f else 1f)
+                .padding(top=if(wide) 0.dp else maxHeight*(if(compact).045f else .105f)),
                 horizontalAlignment=Alignment.CenterHorizontally){
-                Icon(Icons.Rounded.KeyboardDoubleArrowUp,null,Modifier.size(34.dp).graphicsLayer{
-                    translationY=(-12).dp.toPx()*beat.value
-                    alpha=(1f-back.value).coerceIn(0f,1f)*sin(beat.value*3.14159f)
-                },tint=Color.White)
-                Box(Modifier.padding(vertical=12.dp).size(if(compact)64.dp else 80.dp)
-                    .graphicsLayer{translationY=-back.value*(if(compact)42.dp else 80.dp).toPx()}
-                    .semantics{contentDescription="停止响铃";role=Role.Button;onClick{stopNow();true}},
-                    contentAlignment=Alignment.Center){
-                    Canvas(Modifier.matchParentSize()){
-                        repeat(2){i->
-                            val f=(beat.value+i*.5f)%1f
-                            drawCircle(Color.White.copy(.26f*(1-f)),size.width*(.56f+.32f*f),style=Stroke(1.4.dp.toPx()))
-                        }
-                        drawCircle(Color.White.copy(.16f),size.width*.58f)
-                        drawCircle(if(night)shift.tint else Color.White)
+                Text(date,color=secondary,fontSize=17.sp,letterSpacing=.6.sp,maxLines=1)
+                Text(label.takeLast(5),Modifier.padding(vertical=4.dp),color=ink,
+                    fontSize=digits,lineHeight=digits*1.08f,letterSpacing=digits*(-.04f),
+                    fontWeight=FontWeight.Medium,style=LocalTextStyle.current.copy(fontFeatureSettings="tnum"),
+                    maxLines=1)
+                Text(label.dropLast(5).trim(),color=secondary,fontSize=16.sp,letterSpacing=1.sp,
+                    maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+            Column(Modifier.align(if(wide) Alignment.CenterEnd else Alignment.Center)
+                .fillMaxWidth(if(wide).48f else 1f)
+                .offset(y=if(wide) -maxHeight*.13f else maxHeight*.075f),
+                horizontalAlignment=Alignment.CenterHorizontally){
+                if(probe){
+                    Text("单次试响 · 15 秒后停止",color=secondary,fontSize=15.sp)
+                }else{
+                    Button(onClick=snooze,modifier=Modifier.heightIn(min=56.dp),
+                        shape=RoundedCornerShape(20.dp),
+                        colors=ButtonDefaults.buttonColors(containerColor=glass,contentColor=ink),
+                        border=BorderStroke(1.dp,Color.White.copy(if(night).12f else .55f)),
+                        contentPadding=PaddingValues(horizontal=26.dp,vertical=12.dp)){
+                        Icon(Icons.Rounded.Alarm,null,Modifier.size(22.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("10 分钟后提醒",fontSize=17.sp,fontWeight=FontWeight.Medium)
                     }
-                    Icon(if(done)Icons.Rounded.Check else Icons.Rounded.NotificationsActive,null,
-                        Modifier.fillMaxSize(.45f).graphicsLayer{rotationZ=if(done)0f else 10f*sin(beat.value*37.7f)*(1f-beat.value).pow(3)},tint=shift.ink)
                 }
-                Text(if(done)"松开停止响铃" else "底部任意位置上滑停止",Modifier.padding(top=12.dp),color=Color.White,
-                    fontSize=16.sp,fontWeight=FontWeight.Medium,letterSpacing=1.sp)
+            }
+            Column(Modifier.align(if(wide) Alignment.BottomEnd else Alignment.BottomCenter)
+                .fillMaxWidth(if(wide).48f else 1f)
+                .padding(bottom=if(compact) 8.dp else maxHeight*.045f)
+                .graphicsLayer{translationY=-back.value*(if(compact)16.dp else 36.dp).toPx()}
+                .semantics(mergeDescendants=true){
+                    role=Role.Button
+                    onClick("停止响铃"){stopNow();true}
+                },horizontalAlignment=Alignment.CenterHorizontally){
+                Icon(if(done) Icons.Rounded.Check else Icons.Rounded.KeyboardArrowUp,null,
+                    Modifier.size(32.dp).graphicsLayer{
+                        val wave=sin(beat.value*PI.toFloat())
+                        translationY=if(held)0f else -9.dp.toPx()*wave
+                        alpha=if(held)1f else .48f+.52f*wave
+                    },tint=ink)
+                Spacer(Modifier.height(if(compact) 4.dp else 18.dp))
+                Text(if(done)"松开停止响铃" else "上滑关闭闹钟",color=if(held)ink else secondary,
+                    fontSize=16.sp,letterSpacing=1.sp)
             }
         }
     }
 }
 
-@Composable private fun Lake(shift:Shift,night:Boolean,wide:Boolean){
-    val phase=rememberInfiniteTransition().animateFloat(0f,6.283185f,infiniteRepeatable(tween(18000,easing=LinearEasing)))
-    Box(Modifier.fillMaxSize().drawWithCache{
-        val w=size.width;val h=size.height
-        val deep=lerp(shift.ink,Color(0xff06152a),if(night).87f else .58f)
-        val sky=lerp(shift.ink,deep,if(night).78f else .14f)
-        val haze=if(night)lerp(shift.ink,shift.tint,.34f) else when(shift){
-            Shift.AM->Color(0xffffd6ae)
-            Shift.PM->Color(0xffffbb84)
-            else->Color(0xffc6edd3)
-        }
-        val sun=Offset(w*(if(wide).52f else .68f),h*.482f)
-        val r=min(w,h)*.077f
-        val paper=Brush.verticalGradient(0f to deep,.29f to sky,.55f to haze,.64f to deep,1f to deep)
-        val light=if(night)Color(0xffe3efff) else Color(0xfffff2cb)
-        val halo=Brush.radialGradient(listOf(light.copy(.58f),Color.Transparent),sun,r*3.4f)
-        val ridge=List(5){i->
-            fun y(x:Float)=h*(.535f+i*.021f+.022f*sin(x*9+i*2)+.011f*cos(21*x+i)+.004f*sin(x*55+i)-.09f*abs(x-.62f))
-            Path().apply{
-                moveTo(-w*.1f,h)
-                for(j in -10..110)lineTo(j*w/100,y(j/100f))
-                lineTo(w*1.1f,h);close()
-                if(i>=2)for(j in -10..145){
-                    val x=j/130f;val b=y(x)+2
-                    val a=w*(.004f+.018f*abs(sin(j*37f+i)))*(i-1)
-                    moveTo(w*x-a*.28f,b);lineTo(w*x,b-a);lineTo(w*x+a*.28f,b);close()
-                }
-            }
-        }
-        val shimmer=Brush.radialGradient(listOf(light.copy(.3f),Color.Transparent),Offset(sun.x,h*.635f),r*1.9f)
-        val water=Brush.verticalGradient(listOf(lerp(sky,haze,.51f),deep),h*.635f,h*.79f)
+// Keep the large gradients cached. Only the small swipe cue animates while idle.
+@Composable private fun Mist(night:Boolean){
+    Box(Modifier.fillMaxSize().drawWithCache {
+        val w=size.width
+        val h=size.height
+        val base=Brush.linearGradient(
+            if(night) listOf(Color(0xff3f536c),Color(0xff172438),Color(0xff43526b))
+            else listOf(Color(0xffe6eff7),Color(0xffbacfe5),Color(0xffedf1f8)),
+            start=Offset.Zero,end=Offset(w*.72f,h))
+        fun veil(origin:Offset,radius:Float,tone:Color)=Brush.radialGradient(
+            0f to tone.copy(.26f),.66f to tone.copy(.06f),.93f to tone.copy(.025f),
+            .986f to tone.copy(.095f),1f to tone.copy(0f),center=origin,radius=radius)
+        val radius=hypot(w*.83f,h*.36f)
+        val left=veil(Offset(-w*.19f,h*.42f),radius,if(night) Color(0xffafcbee) else Color.White)
+        val right=veil(Offset(w*1.38f,h*.46f),radius*1.16f,
+            if(night) Color(0xff8ea6cf) else Color(0xff809fc9))
+        val glow=Brush.radialGradient(listOf(Color.White.copy(if(night).18f else .42f),
+            Color.White.copy(0f)),Offset(w*.94f,h*.69f),radius*.68f)
         onDrawBehind{
-            val t=phase.value
-            drawRect(paper)
-            if(night)repeat(55){i->
-                val p=Offset((i*73%107)/107f*w,(i*43%97)/97f*h*.5f)
-                drawCircle(light.copy(.35f+.28f*sin(t*3+i)),(.4f+i%3*.22f).dp.toPx(),p)
-            }
-            drawCircle(halo,r*3.4f,sun)
-            repeat(3){drawCircle(light.copy(.23f),r*(1.28f+it*.36f+.04f*sin(t)),sun,style=Stroke(.85.dp.toPx()))}
-            drawCircle(light,r,sun)
-            repeat(5){i->
-                translate(w*.009f*sin(t+i),0f){drawPath(ridge[i],lerp(haze,deep,.22f+i*.195f))}
-            }
-            drawRect(water,Offset(0f,h*.635f),Size(w,h*.365f))
-            clipRect(top=h*.635f){ drawRect(shimmer) }
-            repeat(85){i->
-                val p=i/85f
-                val x=sun.x+w*(.045f+.07f*p)*sin(i*65.73f+t*.6f)*cos(i*13.37f)
-                val y=h*(.636f+.102f*p)
-                val span=w*(.004f+.034f*abs(sin(i*4.7f+t*1.5f)))
-                drawLine(light.copy((1-p)*(.26f+.19f*cos(t*3+i))),Offset(x-span,y),Offset(x+span,y),1.dp.toPx(),StrokeCap.Round)
-            }
-            if(wide)drawRect(Brush.horizontalGradient(listOf(deep.copy(.64f),Color.Transparent,deep.copy(.72f))))
+            drawRect(base)
+            drawRect(left)
+            drawRect(right)
+            drawRect(glow)
         }
     })
 }

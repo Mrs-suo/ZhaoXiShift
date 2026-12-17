@@ -277,7 +277,16 @@ class Ringing:ComponentActivity(){
             fun stop(){stopService(Intent(this@Ringing,Sound::class.java));finish()}
             BackHandler {stop()}
             DayTheme{
-                if(label.isNotEmpty())RingFace(label,::stop)
+                if(label.isNotEmpty()){
+                    val token=activeAction?.first
+                    RingFace(label,::stop){
+                        val current=activeAction
+                        if(current!=null && current.first==token && playing.value==label){
+                            current.second(true)
+                            finish()
+                        }
+                    }
+                }
             }
         }
     }
