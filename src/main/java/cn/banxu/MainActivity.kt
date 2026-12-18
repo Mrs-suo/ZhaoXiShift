@@ -49,6 +49,7 @@ typealias Save=(Plan)->Unit
 class MainActivity:ComponentActivity(){
     override fun onCreate(b:Bundle?){
         super.onCreate(b)
+        ensureBellChannel()
         enableEdgeToEdge()
         val displayMode=windowManager.defaultDisplay
         val current=displayMode.mode
@@ -57,15 +58,14 @@ class MainActivity:ComponentActivity(){
         setContent { DayTheme { App() } }
     }
 }
-@Composable fun BanxuTheme(content:@Composable ()->Unit){
-            val dark=isSystemInDarkTheme()
-            val scheme=if(dark)darkColorScheme(primary=Color(0xff88e2c6),onPrimary=Color(0xff003829),
+internal fun banxuScheme(dark:Boolean)=if(dark)darkColorScheme(primary=Color(0xff88e2c6),onPrimary=Color(0xff003829),
                 secondaryContainer=Color(0xff28413c),onSecondaryContainer=Color(0xffbdf2e0),background=Color(0xff0d1717),surface=Color(0xff172323),surfaceContainerHigh=Color(0xff213330),
                 onSurface=Color(0xffecf7f2),onSurfaceVariant=Color(0xffb6c8c4),outlineVariant=Color(0xff364944))
             else lightColorScheme(primary=Color(0xff086650),onPrimary=Color.White,secondaryContainer=Color(0xffe3f2ec),onSecondaryContainer=Color(0xff155443),background=Color(0xfff1f5f4),
                 surface=Color.White,surfaceContainerHigh=Color(0xffe3f2ec),onSurface=Color(0xff152f2c),
                 onSurfaceVariant=Color(0xff566b69),outlineVariant=Color(0xffe4ece9))
-            MaterialTheme(colorScheme=scheme){Surface(color=colors.background,contentColor=colors.onSurface){content()}}
+@Composable fun BanxuTheme(content:@Composable ()->Unit){
+            MaterialTheme(colorScheme=banxuScheme(isSystemInDarkTheme())){Surface(color=colors.background,contentColor=colors.onSurface){content()}}
 }
 @Composable fun App(){
     val c=LocalContext.current

@@ -116,7 +116,7 @@ private fun Context.vendorSettings(phone:Phone,power:Boolean){
                             prefs.edit().putBoolean("notification_requested",true).apply()
                             request.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }else{
-                            val channel=c.notices.areNotificationsEnabled() && (access.lowChannel || c.notices.getNotificationChannel("bell")?.importance==0)
+                            val channel=c.notices.areNotificationsEnabled() && (phone==Phone.OPPO || access.lowChannel || c.notices.getNotificationChannel("bell")?.importance==0)
                             c.openGuideSetting(Intent(if(channel)Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
                                 else Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                                 .putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName).putExtra(Settings.EXTRA_CHANNEL_ID,"bell"))
@@ -127,6 +127,17 @@ private fun Context.vendorSettings(phone:Phone,power:Boolean){
                     }
                     if(Build.VERSION.SDK_INT>=34)GuideRow(Icons.Rounded.Fullscreen,"全屏提醒","熄屏时唤起响铃页",access.full){
                         c.openLockAccess(LockStep.FULL_SCREEN)
+                    }
+                    if(phone==Phone.OPPO){
+                        GuideRow(Icons.Rounded.NotificationsActive,"ColorOS 横幅与锁屏",
+                            "允许横幅和锁屏通知，在「上班闹钟」中关闭静默。熄屏不亮时，在系统设置搜索「锁屏通知亮屏」。",null,"手动检查"){
+                            c.openGuideSetting(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName))
+                        }
+                        GuideRow(Icons.Rounded.Fullscreen,"兼容悬浮窗（可选）",
+                            "仍只响不弹时，可允许显示在其他应用上层。仅响铃时显示操作卡，锁屏时尝试唤起响铃页。可随时撤销。",
+                            if(Settings.canDrawOverlays(c))true else null){
+                            c.openGuideSetting(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,uri))
+                        }
                     }
                     if(phone.vivo)GuideRow(Icons.Rounded.NotificationsActive,"锁屏与悬浮通知",
                         "通知与状态栏 → 应用通知管理 → 「${appName}」，允许锁屏和悬浮通知；按需开启锁屏通知亮屏。",null,"手动检查"){
@@ -140,6 +151,7 @@ private fun Context.vendorSettings(phone:Phone,power:Boolean){
                     Text("请勿上滑清除「${appName}」。若已清除，请重新打开并检查下次响铃时间。",Modifier.padding(top=6.dp),fontSize=13.sp,lineHeight=18.sp,color=colors.onSurfaceVariant)
                     GuideRow(Icons.Rounded.PowerSettingsNew,"后台自启动",when{
                         phone.vivo->"设置 → 应用与权限 → 权限管理 → 自启动，允许「${appName}」。也可搜索「自启动」。"
+                        phone==Phone.OPPO->"在应用信息中允许后台活动。若系统提供「自启动」或「后台弹出界面」，请一并允许。"
                         mi->"启动管理 → 自启动，打开「${appName}」的开关"
                         else->"在系统的启动管理中允许「${appName}」自启动"
                     },null){c.vendorSettings(phone,false)}

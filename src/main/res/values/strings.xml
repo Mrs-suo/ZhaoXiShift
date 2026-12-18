@@ -1,4 +1,5 @@
 <resources>
+    <string name="alarm_card_title">%1$s　·　%2$s</string>
     <string name="app_name">朝夕班表</string>
     <string name="month_schedule">本月班表</string>
 </resources>

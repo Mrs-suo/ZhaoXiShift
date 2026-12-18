@@ -9,13 +9,14 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 
 enum class Phone(val display:String){
-    MI("小米"),REDMI("Redmi"),VIVO("vivo"),IQOO("iQOO"),OTHER("Android");
+    MI("小米"),REDMI("Redmi"),VIVO("vivo"),IQOO("iQOO"),OPPO("OPPO"),OTHER("Android");
     val mi get()=this==MI || this==REDMI
     val vivo get()=this==VIVO || this==IQOO
 }
 fun phoneFor(brand:String,manufacturer:String,model:String):Phone{
     val names=listOf(brand,manufacturer,model).map{it.trim().lowercase()}
     return when{
+        names.any{it=="oppo" || it.startsWith("oppo ")}->Phone.OPPO
         names.any{it.startsWith("iqoo")}->Phone.IQOO
         names.any{it.startsWith("redmi")}->Phone.REDMI
         names.any{it=="vivo" || it.startsWith("vivo ")}->Phone.VIVO

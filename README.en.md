@@ -6,13 +6,13 @@
 
 **Set your rotation once. Wake up to the right alarm for each shift.**
 
-![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-157058) ![Version 0.18](https://img.shields.io/badge/version-0.18-296B89) ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7256BA) ![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-206B54)
+![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-157058) ![Version 0.19](https://img.shields.io/badge/version-0.19-296B89) ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7256BA) ![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-206B54)
 
 </div>
 
 ZhaoXiShift is an offline Android calendar for rotating shifts. Save a repeating pattern, adjust individual dates and set multiple alarms per shift. No account or location access is required.
 
-**New in 0.18** · The daily card puts your shift and countdown together. On workdays, the timeline shows how far through the shift you are. On days off, the card shows your next start time.
+**New in 0.19** · OPPO notification guidance and separate diagnostics for playback and alarm screen focus.
 
 | Month and shift progress | Shift alarms | Home screen widgets |
 | :---: | :---: | :---: |
@@ -106,6 +106,8 @@ ZhaoXiShift schedules its own alarms through Android and plays the system's defa
 - **Skip or disable.** Toggle an alarm off to skip just its next occurrence or disable the repeating alarm.
 - **Dismiss.** Swipe up anywhere on the lower half of the ringing screen and release at the check mark. The notification also has a Stop action.
 - **Snooze.** Tap 10 分钟后提醒 for a ten-minute snooze. If unanswered, an alarm stops after 30 seconds and schedules one automatic retry ten minutes later. Retries are dropped if they cross midnight, the original alarm is no longer valid or another alarm conflicts.
+
+**OPPO** · Check banners, lock-screen notifications and full-screen access. Test once in another app and once with the screen off. If audio plays alone, optionally allow display over other apps. Without alarm screen focus, the app can show a control card after 4.5 seconds while unlocked or retry opening the alarm screen while locked with full-screen access. Check banners visually. Revoke overlay access in system settings at any time.
 
 > Lock-screen display and background delivery depend on permissions and battery settings. The status page includes guidance for Xiaomi, Redmi, vivo and iQOO. After a force stop, reopen the app and check the next alarm. Repeat the lock-screen test after a device or system change.
 

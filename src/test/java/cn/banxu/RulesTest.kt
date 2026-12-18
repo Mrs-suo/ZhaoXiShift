@@ -6,6 +6,20 @@ import org.junit.Assert.*
 import cn.banxu.Shift.*
 
 class RulesTest {
+    @Test fun oppoOnlyUsesOptionalDisplayForAnUnshownAlarm(){
+        assertEquals(Phone.OPPO,phoneFor(" OPPO ","BBK","PHZ"))
+        assertEquals(Phone.OPPO,phoneFor("unknown","Oppo","PHZ"))
+        assertEquals(Phone.OTHER,phoneFor("unknown","unknown","NotOPPO"))
+        fun route(locked:Boolean=false,full:Boolean=true,overlay:Boolean=true,shown:Boolean=false,
+                  high:Boolean=true,phone:Phone=Phone.OPPO)=presentation(phone,overlay,full,locked,shown,high)
+        assertEquals(Presentation.CARD,route())
+        assertEquals(Presentation.LOCK_SCREEN,route(locked=true))
+        assertEquals(Presentation.SYSTEM,route(locked=true,full=false))
+        assertEquals(Presentation.SYSTEM,route(overlay=false))
+        assertEquals(Presentation.SYSTEM,route(locked=true,shown=true))
+        assertEquals(Presentation.SYSTEM,route(high=false))
+        assertEquals(Presentation.SYSTEM,route(phone=Phone.VIVO))
+    }
     @Test fun summaryUsesActualShiftWindow(){
         val full=d.plusDays(1)
         assertEquals(full.atStartOfDay() to full.plusDays(1).atTime(9,0),p.shiftWindow(full))

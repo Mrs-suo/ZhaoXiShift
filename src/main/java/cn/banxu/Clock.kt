@@ -107,6 +107,7 @@ private fun Context.enqueueRetry(item:BellRetry):Boolean{
 
 // Broadcast delivery and service lifecycle callbacks are serialized on the main thread.
 private var activeAction:Pair<String,(Boolean)->Unit>?=null
+private var focusedTarget:java.lang.ref.WeakReference<AlarmDisplay>?=null
 
 class Wake:BroadcastReceiver(){
     override fun onReceive(c:Context,i:Intent){
@@ -182,12 +183,14 @@ fun Context.alarmBanner(label:String,again:Boolean,token:String,open:PendingInte
         .setCategory(Notification.CATEGORY_ALARM).setShowWhen(false)
         .setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(true).setContentIntent(open)
         .setFullScreenIntent(open,true)
+        .apply{if(Build.VERSION.SDK_INT>=31)setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)}
         .apply{if(!probe)addAction(Notification.Action.Builder(null,accent(pad+"稍后再响"+pad.reversed(),green),later).build())}
         .addAction(Notification.Action.Builder(null,accent(right+"停止"+right.reversed(),getColor(R.color.alarm_stop_ink)),stop).build())
         .build()
 }
 
 class Sound:Service(){
+    private var currentDisplay:AlarmDisplay?=null
     private var player:MediaPlayer?=null
     private var backup:ToneGenerator?=null
     private var lock:PowerManager.WakeLock?=null
@@ -212,10 +215,12 @@ class Sound:Service(){
             return START_NOT_STICKY
         }
         playing.value=label
-        notices.createNotificationChannel(NotificationChannel("bell","上班闹钟",NotificationManager.IMPORTANCE_HIGH).apply{
-            setSound(null,null);lockscreenVisibility=Notification.VISIBILITY_PUBLIC
-        })
-        val open=PendingIntent.getActivity(this,3,Intent(this,Ringing::class.java),PendingIntent.FLAG_IMMUTABLE)
+        ensureBellChannel()
+        currentDisplay?.close()
+        val display=AlarmDisplay(this,probe)
+        currentDisplay=display
+        focusedTarget=java.lang.ref.WeakReference(display)
+        val open=PendingIntent.getActivity(this,3,ringIntent(),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val token=java.util.UUID.randomUUID().toString()
         val source=i.getStringExtra("source")
         val again=i.getBooleanExtra("retry",false)
@@ -233,6 +238,7 @@ class Sound:Service(){
         if(lock?.isHeld==true)lock?.release()
         lock=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Banxu:alarm").apply{acquire(RING_DURATION_MS+5000L)}
         handler.removeCallbacksAndMessages(null)
+        display.schedule(handler,label){later->activeAction?.takeIf{it.first==token}?.second?.invoke(later)}
         backup?.release();backup=null
         player?.release()
         player=MediaPlayer()
@@ -241,16 +247,16 @@ class Sound:Service(){
                 setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
                 setDataSource(this@Sound,RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
                 isLooping=true
-                setOnErrorListener{_,_,_->if(probe)probeReport(0,"默认铃声出错，已尝试备用音");fallback();true}
+                setOnErrorListener{_,_,_->display.playback("默认铃声出错，已尝试备用音");fallback();true}
                 setOnPreparedListener{mp->
                     runCatching{
                         mp.start()
-                        if(probe)probeReport(0,System.currentTimeMillis().localStamp()+" 已启动播放，请确认声音和亮屏")
-                    }.onFailure{if(probe)probeReport(0,"播放失败，已尝试备用音");fallback()}
+                        display.playback("已启动播放")
+                    }.onFailure{display.playback("播放失败，已尝试备用音");fallback()}
                 }
                 prepareAsync()
             }
-        }.onFailure { android.util.Log.e("Banxu","无法播放系统闹钟音",it);if(probe)probeReport(0,"铃声读取失败，已尝试备用音");fallback() }
+        }.onFailure { android.util.Log.e("Banxu","无法播放系统闹钟音",it);display.playback("铃声读取失败，已尝试备用音");fallback() }
         handler.postDelayed({
             activeAction=null
             stopSelf()
@@ -259,6 +265,9 @@ class Sound:Service(){
         return START_NOT_STICKY
     }
     override fun onDestroy(){
+        currentDisplay?.close()
+        currentDisplay=null
+        focusedTarget=null
         handler.removeCallbacksAndMessages(null);player?.release();backup?.release()
         if(lock?.isHeld==true)lock?.release()
         activeAction=null
@@ -266,8 +275,13 @@ class Sound:Service(){
     }
 }
 class Ringing:ComponentActivity(){
+    override fun onWindowFocusChanged(hasFocus:Boolean){
+        super.onWindowFocusChanged(hasFocus)
+        if(hasFocus)focusedTarget?.get()?.onFocus()
+    }
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
         if(Build.VERSION.SDK_INT>=27){setShowWhenLocked(true);setTurnScreenOn(true)}
         else window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
