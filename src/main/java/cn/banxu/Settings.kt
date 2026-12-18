@@ -49,6 +49,9 @@ private fun Context.pick(t:Int,dark:Boolean,save:(Int)->Unit){
     val c=LocalContext.current
     val dark=isSystemInDarkTheme()
     var pending by remember{mutableStateOf<Plan?>(null)}
+    var diagnostics by rememberSaveable{mutableStateOf(false)}
+    if(diagnostics)Diagnostics(p.bells.any{it.enabled && it.shift in p.groups},
+        {diagnostics=false;guide()},{diagnostics=false})
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
         if(uri!=null)runCatching{requireNotNull(c.contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use{it.write(p.encode())}}.fold({c.say("备份已保存")},{c.say("导出失败")})
     }
@@ -59,6 +62,7 @@ private fun Context.pick(t:Int,dark:Boolean,save:(Int)->Unit){
         Heading("我的","${c.getString(R.string.app_name)}    /    本地存储 · 离线使用")
         Panel{
             Line("闹钟与后台运行",Icons.Rounded.Alarm,"检查设置",guide)
+            Line("闹钟诊断",Icons.Rounded.MonitorHeart,"自检与导出"){diagnostics=true}
             HorizontalDivider(color=colors.outlineVariant)
             val sun=LocalDaylight.current
             val mode=LocalSunMode.current

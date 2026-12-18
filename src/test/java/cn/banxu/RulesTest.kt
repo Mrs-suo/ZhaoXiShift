@@ -6,6 +6,38 @@ import org.junit.Assert.*
 import cn.banxu.Shift.*
 
 class RulesTest {
+    @Test fun lockTransitionInvalidatesStaleFallback(){
+        val gate=DisplayGate(true)
+        assertFalse(gate.ready(1199,true))
+        assertFalse(gate.ready(1200,false))
+        assertFalse(gate.ready(1949,false))
+        assertTrue(gate.ready(1950,false))
+        assertFalse(gate.ready(4800,false))
+        assertFalse(gate.ready(4900,true))
+        assertTrue(gate.ready(6100,true))
+        assertFalse(gate.ready(7000,true))
+    }
+    @Test fun stableDisplayGivesSystemFirstChance(){
+        val open=DisplayGate(false)
+        assertFalse(open.ready(4499,false))
+        assertTrue(open.ready(4500,false))
+        assertFalse(open.ready(8000,false))
+        val lock=DisplayGate(true)
+        assertTrue(lock.ready(1200,true))
+        assertFalse(lock.ready(3000,true))
+    }
+    @Test fun tracePersistenceAndExportAreBounded(){
+        val saved=(1..105).fold(""){prev,n->appendTrace(prev,"事件$n")}
+        assertEquals(100,saved.lines().size)
+        assertEquals("事件6",saved.lines().first())
+        val restored=appendTrace(saved,"播放\r\n启动")
+        assertEquals("播放 启动",restored.lines().last())
+        val report=diagnosticText("测试机",listOf(Finding("权限","未开启")),restored)
+        assertTrue(report.contains("权限  未开启"))
+        assertTrue(report.contains("事件105"))
+        assertFalse(report.contains("事件6\n"))
+        assertTrue(diagnosticText("测试机",emptyList(),"").contains("暂无记录"))
+    }
     @Test fun oppoOnlyUsesOptionalDisplayForAnUnshownAlarm(){
         assertEquals(Phone.OPPO,phoneFor(" OPPO ","BBK","PHZ"))
         assertEquals(Phone.OPPO,phoneFor("unknown","Oppo","PHZ"))

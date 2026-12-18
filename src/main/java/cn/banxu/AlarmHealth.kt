@@ -30,9 +30,9 @@ const val PROBE="cn.banxu.PROBE"
 const val PROBE_LABEL="后台自检"
 const val PROBE_DELAY=60_000L
 const val PROBE_LENGTH=15_000L
-private const val PROBE_AT="probe_at"
+internal const val PROBE_AT="probe_at"
 private const val PROBE_RESULT="probe_result"
-private const val PROBE_GRACE=30_000L
+internal const val PROBE_GRACE=30_000L
 data class CheckState(val at:Long=0,val result:String="")
 val selfCheck=MutableStateFlow(CheckState())
 val booked=MutableStateFlow<List<Long>>(emptyList())
@@ -54,9 +54,11 @@ fun nextBooking(times:List<Long>,now:Long,systemTime:Long?,owned:Boolean):Bookin
 fun Context.probeReport(at:Long,message:String){
     bootStore.edit().putLong(PROBE_AT,at).putString(PROBE_RESULT,message).apply()
     selfCheck.value=CheckState(at,message)
+    syncGuard()
 }
 fun Context.cancelProbe(reason:String="已取消自检"){
     val at=bootStore.getLong(PROBE_AT,0)
+    if(at>0)trace(reason)
     if(at>0)clock.cancel(signal(PROBE,at.toString()))
     probeReport(0,reason)
 }
@@ -80,12 +82,15 @@ fun Context.startProbe(){
     runCatching{
         clock.setAlarmClock(AlarmManager.AlarmClockInfo(at,home()),signal(PROBE,at.toString()))
         probeReport(at,"")
+        trace("自检已登记 · "+at.localStamp())
+        traceEnvironment()
     }.onFailure{probeReport(0,"未能登记自检，请检查闹钟权限")}
 }
 fun Context.receiveProbe(intent:Intent){
     val at=bootStore.getLong(PROBE_AT,0)
     val key=intent.data?.schemeSpecificPart?.toLongOrNull()?:return
     if(key!=at || at<=0)return
+    triggerTrace("自检",at)
     val now=System.currentTimeMillis()
     if(!probeDue(at,key,now))return cancelProbe("自检超时，未试响")
     if(!exact || !visibleAlarm)return cancelProbe("权限不足，未试响")
@@ -97,5 +102,8 @@ fun Context.receiveProbe(intent:Intent){
     runCatching{
         startForegroundService(Intent(this,Sound::class.java)
             .putExtra("probe",true).putExtra("label",PROBE_LABEL+"   "+day.toLocalTime().toString().take(5)))
-    }.onFailure{probeReport(0,"系统未能启动试响服务")}
+    }.onFailure{
+        trace("自检服务启动失败 · "+it.javaClass.simpleName)
+        probeReport(0,"系统未能启动试响服务")
+    }
 }

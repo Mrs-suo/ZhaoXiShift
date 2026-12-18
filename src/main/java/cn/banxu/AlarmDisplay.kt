@@ -30,6 +30,23 @@ internal fun presentation(phone:Phone,overlay:Boolean,full:Boolean,locked:Boolea
     else->Presentation.SYSTEM
 }
 
+// One attempt per stable screen state. Never reuse a pending lock-screen launch after unlock.
+internal class DisplayGate(locked:Boolean){
+    private var last=locked
+    private var due=if(locked)1200L else 4500L
+    private var attempted=false
+    fun ready(elapsed:Long,locked:Boolean):Boolean{
+        if(last!=locked){
+            last=locked
+            attempted=false
+            due=elapsed+if(locked)1200L else 750L
+        }
+        if(attempted || elapsed<due)return false
+        attempted=true
+        return true
+    }
+}
+
 // Owned by Sound on the main thread. Never infer a visible activity from startActivity returning.
 internal class AlarmDisplay(private val c:Context,private val probe:Boolean){
     private val power=c.getSystemService(PowerManager::class.java)
@@ -37,6 +54,8 @@ internal class AlarmDisplay(private val c:Context,private val probe:Boolean){
     private fun locked()=!power.isInteractive || keyguard.isKeyguardLocked
     private val startedLocked=locked()
     private var focused=false
+    private var disposed=false
+    private var hasFocus=false
     private var card:View?=null
     private var audio="等待播放"
     private var visual=if(startedLocked)"未检测到响铃页，请检查全屏提醒和锁屏通知" else "请确认是否看到横幅"
@@ -44,34 +63,69 @@ internal class AlarmDisplay(private val c:Context,private val probe:Boolean){
     private fun report(){
         if(probe)c.probeReport(0,"$stamp · $audio\n$visual")
     }
-    fun playback(message:String){ audio=message;report() }
+    fun playback(message:String){
+        if(disposed)return
+        c.trace(message)
+        audio=message
+        report()
+    }
+    fun dispose(){disposed=true;close()}
+    fun lostFocus(){
+        if(hasFocus)c.trace("响铃页失去焦点")
+        hasFocus=false
+    }
     fun onFocus(){
-        if(!power.isInteractive)return
+        hasFocus=true
+        if(disposed || focused || !power.isInteractive)return
+        c.trace("屏幕可交互 · 响铃页获得焦点")
         focused=true
         close()
         visual="屏幕已亮，响铃页已获得焦点"
         report()
     }
     fun schedule(handler:Handler,label:String,action:(Boolean)->Unit){
-        if(devicePhone!=Phone.OPPO || !Settings.canDrawOverlays(c))return
-        // Give SystemUI first chance. Avoid stealing focus if the user has since unlocked.
-        handler.postDelayed({
+        val gate=DisplayGate(startedLocked)
+        val start=SystemClock.elapsedRealtime()
+        val phone=devicePhone
+        var lastScreen=""
+        fun monitor(){
+            if(disposed)return
             runCatching{
-                val nowLocked=locked()
-                if(nowLocked!=startedLocked)return@runCatching
-                val high=c.visibleAlarm && (c.notices.getNotificationChannel("bell")?.importance?:0)>=NotificationManager.IMPORTANCE_HIGH
-                when(presentation(devicePhone,Settings.canDrawOverlays(c),Build.VERSION.SDK_INT<34 ||
-                    c.notices.canUseFullScreenIntent(),nowLocked,focused,high)){
-                    Presentation.LOCK_SCREEN->c.startActivity(c.ringIntent())
-                    Presentation.CARD->showCard(label,action)
-                    Presentation.SYSTEM->Unit
+                val screen=c.screenInfo()
+                if(lastScreen!=screen){
+                    c.trace("屏幕 · "+screen)
+                    lastScreen=screen
                 }
-            }.onFailure{android.util.Log.w("Banxu","兼容显示不可用",it)}
-        },if(startedLocked)1200L else 4500L)
+                if(hasFocus && !focused)onFocus()
+                val nowLocked=locked()
+                if(nowLocked && card!=null)close()
+                if(phone!=Phone.OPPO || focused || !gate.ready(SystemClock.elapsedRealtime()-start,nowLocked))return@runCatching
+                val high=c.visibleAlarm && (c.notices.getNotificationChannel("bell")?.importance?:0)>=NotificationManager.IMPORTANCE_HIGH
+                val overlay=Settings.canDrawOverlays(c)
+                val full=Build.VERSION.SDK_INT<34 || c.notices.canUseFullScreenIntent()
+                when(presentation(phone,overlay,full,nowLocked,focused,high)){
+                    Presentation.LOCK_SCREEN->{
+                        c.trace("锁屏 · 再次请求响铃页")
+                        c.startActivity(c.ringIntent())
+                    }
+                    Presentation.CARD->showCard(label,action)
+                    Presentation.SYSTEM->c.trace(when{
+                        !high->"仅系统提醒 · 请检查通知优先级"
+                        nowLocked && !full->"仅系统提醒 · 全屏权限未开启"
+                        else->"仅系统提醒 · 未授权兼容悬浮窗"
+                    })
+                }
+            }.onFailure{
+                c.trace("兼容显示异常 · "+it.javaClass.simpleName)
+                android.util.Log.w("Banxu","兼容显示不可用",it)
+            }
+            handler.postDelayed({monitor()},400L)
+        }
+        monitor()
     }
     private fun showCard(label:String,action:(Boolean)->Unit){
         val ctx=if(Build.VERSION.SDK_INT>=30){
-            val screen=c.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)?:return
+            val screen=requireNotNull(c.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY))
             c.createDisplayContext(screen).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null)
         }else c
         val palette=banxuScheme(c.widgetNight())
@@ -110,12 +164,14 @@ internal class AlarmDisplay(private val c:Context,private val probe:Boolean){
         }
         ctx.getSystemService(WindowManager::class.java).addView(root,params)
         card=root
+        c.trace("已添加悬浮窗 · 请目视确认")
         visual="已请求兼容悬浮窗，请确认是否看到操作卡"
         report()
     }
     fun close(){
         val view=card?:return
         card=null
+        c.trace("收起悬浮窗")
         runCatching{view.context.getSystemService(WindowManager::class.java).removeViewImmediate(view)}
     }
 }

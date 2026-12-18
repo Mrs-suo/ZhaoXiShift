@@ -78,6 +78,10 @@ internal fun banxuScheme(dark:Boolean)=if(dark)darkColorScheme(primary=Color(0xf
     var scheduled by remember{mutableStateOf(true)}
     var resume by remember{mutableIntStateOf(0)}
     LifecycleResumeEffect(Unit){
+        if(devicePhone==Phone.OPPO){
+            lastDelay.value=c.bootStore.getString("alarm_delay","").orEmpty()
+            c.checkGuardOnResume()
+        }
         now=LocalDateTime.now();scheduled=c.schedule(p);resume++
         onPauseOrDispose{}
     }
@@ -89,7 +93,10 @@ internal fun banxuScheme(dark:Boolean)=if(dark)darkColorScheme(primary=Color(0xf
     }
     val access=remember(resume){c.alarmAccess()}
     val activeBell by playing.collectAsState()
-    if(activeBell.isNotEmpty())LaunchedEffect(activeBell){c.launch(Intent(c,Ringing::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
+    if(activeBell.isNotEmpty())LifecycleResumeEffect(activeBell){
+        c.launch(c.ringIntent())
+        onPauseOrDispose{}
+    }
     if(guide)AlarmGuide(access,p.bells.any{it.enabled && it.shift in p.groups},{
         scheduled=c.schedule(p)
         resume++
@@ -100,7 +107,7 @@ internal fun banxuScheme(dark:Boolean)=if(dark)darkColorScheme(primary=Color(0xf
     val today=now.toLocalDate()
     if(p.anchor==null || cycle){
         BackHandler(cycle){cycle=false}
-        Setup(p,today,{save(it);cycle=false},{cycle=false})
+        Setup(p,today,{save(it);cycle=false},{cycle=false},{guide=true})
         return
     }
     BackHandler(page!=0){page=0}
@@ -182,7 +189,9 @@ internal fun banxuScheme(dark:Boolean)=if(dark)darkColorScheme(primary=Color(0xf
         }
     }
 }
-@Composable fun Setup(p:Plan,d:LocalDate,save:Save,back:()->Unit){
+@Composable fun Setup(p:Plan,d:LocalDate,save:Save,back:()->Unit,guide:()->Unit){
+    var diagnose by rememberSaveable{mutableStateOf(false)}
+    if(diagnose)Diagnostics(false,{diagnose=false;guide()},{diagnose=false})
     val builtIn=remember(p){p.copy(active=-1)}
     val index=if(p.anchor==null)0 else builtIn.index(d)
     var first by rememberSaveable(d){mutableStateOf(index<5)}
@@ -243,6 +252,7 @@ internal fun banxuScheme(dark:Boolean)=if(dark)darkColorScheme(primary=Color(0xf
                 Generate(plan.takeIf{pos>=0},save)
             }
             if(p.anchor!=null)TextButton(back,Modifier.align(Alignment.CenterHorizontally)){Text("取消")}
+            else TextButton({diagnose=true},Modifier.align(Alignment.CenterHorizontally)){Text("暂不排班，先做闹钟诊断")}
         }
     }
 }

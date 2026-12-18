@@ -6,13 +6,15 @@
 
 **Set your rotation once. Wake up to the right alarm for each shift.**
 
-![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-157058) ![Version 0.19](https://img.shields.io/badge/version-0.19-296B89) ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7256BA) ![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-206B54)
+![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-157058) ![Version 0.21](https://img.shields.io/badge/version-0.21-296B89) ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7256BA) ![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-206B54)
 
 </div>
 
 ZhaoXiShift is an offline Android calendar for rotating shifts. Save a repeating pattern, adjust individual dates and set multiple alarms per shift. No account or location access is required.
 
-**New in 0.19** · OPPO notification guidance and separate diagnostics for playback and alarm screen focus.
+**New in 0.21** · On OPPO, Alarm Guard is enabled by default. Turn it off in Alarms → Alarm status. A foreground notification stays active while a shift alarm, snooze or self-test is pending and may increase battery use. Android exact alarms handle wake-up. When the process can run, the guard checks overdue reminders against the current schedule and avoids duplicates. Allow background activity and retest after upgrades and reboots. Force-stop, vendor freezing and permission limits can still delay or prevent alerts.
+
+**New in 0.20** · Export offline alarm diagnostics as text. OPPO devices now recheck whether to show fallback controls when the lock state changes during an alarm.
 
 | Month and shift progress | Shift alarms | Home screen widgets |
 | :---: | :---: | :---: |
@@ -106,6 +108,8 @@ ZhaoXiShift schedules its own alarms through Android and plays the system's defa
 - **Skip or disable.** Toggle an alarm off to skip just its next occurrence or disable the repeating alarm.
 - **Dismiss.** Swipe up anywhere on the lower half of the ringing screen and release at the check mark. The notification also has a Stop action.
 - **Snooze.** Tap 10 分钟后提醒 for a ten-minute snooze. If unanswered, an alarm stops after 30 seconds and schedules one automatic retry ten minutes later. Retries are dropped if they cross midnight, the original alarm is no longer valid or another alarm conflicts.
+
+**Alarm diagnostics** · Open 我的 → 闹钟诊断 or use the link below initial schedule setup. No schedule is required. Run the 60-second test twice, once in another app and once with the screen off. Each test rings for up to 15 seconds without a retry. Export a TXT report after both tests. Review it before sharing. It includes the device model, system build, permissions, alarm volume and trigger times, excluding schedules and notes. The latest 100 events stay on the device until cleared or replaced. Verify sound and banner visibility yourself.
 
 **OPPO** · Check banners, lock-screen notifications and full-screen access. Test once in another app and once with the screen off. If audio plays alone, optionally allow display over other apps. Without alarm screen focus, the app can show a control card after 4.5 seconds while unlocked or retry opening the alarm screen while locked with full-screen access. Check banners visually. Revoke overlay access in system settings at any time.
 

@@ -46,7 +46,7 @@ import kotlinx.coroutines.delay
         !ready->"未调度"
         failed->"登记不完整"
         next==null->"暂无计划"
-        next.confirmed->"系统已确认"
+        next.confirmed->"系统已登记"
         else->"已登记"
     }
     val error=!ready || failed
@@ -71,6 +71,28 @@ import kotlinx.coroutines.delay
             Modifier.padding(top=8.dp),color=colors.error,fontSize=13.sp)
         if(access.lowChannel)Text("上班闹钟通知优先级较低，请点下方「闹钟通知」检查悬浮和锁屏提醒。",color=colors.error,fontSize=13.sp)
         if(failed && ready)TextButton(refresh){Text("重新登记工作闹钟")}
+        if(devicePhone==Phone.OPPO){
+            val guard by guardState.collectAsState()
+            var enabled by remember{mutableStateOf(c.guardEnabled)}
+            val late by lastDelay.collectAsState()
+            HorizontalDivider(Modifier.padding(vertical=12.dp),color=colors.outlineVariant)
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Column(Modifier.weight(1f).padding(end=12.dp)){
+                    Text("ColorOS 闹钟守护",fontWeight=FontWeight.SemiBold)
+                    Text(when{
+                        !enabled->"已关闭，仅使用系统调度"
+                        !ready->"等待精确闹钟和通知权限"
+                        guard==GuardState.FAILED->"启动受限，请允许后台活动后重试"
+                        else->guard.title
+                    },color=if(enabled && guard==GuardState.FAILED)colors.error else colors.primary,fontSize=13.sp)
+                }
+                Switch(checked=enabled,onCheckedChange={enabled=it;c.enableGuard(it)})
+            }
+            Text("有提醒时保留常驻通知，降低后台冻结风险。请在应用耗电管理中允许后台活动，并开启横幅、锁屏通知和全屏提醒。",
+                color=colors.onSurfaceVariant,fontSize=13.sp,lineHeight=19.sp)
+            if(enabled && guard==GuardState.FAILED && ready)TextButton(refresh){Text("重试启动守护")}
+            if(late.isNotEmpty())Text(late,Modifier.padding(top=6.dp),color=colors.error,fontSize=13.sp)
+        }
         HorizontalDivider(Modifier.padding(vertical=12.dp),color=colors.outlineVariant)
         Row(verticalAlignment=Alignment.CenterVertically){
             Column(Modifier.weight(1f)){

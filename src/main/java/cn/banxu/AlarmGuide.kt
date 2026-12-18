@@ -47,6 +47,9 @@ private fun Context.openGuideSetting(intent:Intent){
 
 private fun Context.vendorSettings(phone:Phone,power:Boolean){
     val steps=when{
+        phone==Phone.OPPO && power->listOf(
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+            Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
         phone.vivo && !power->listOf(
             Intent().setClassName("com.vivo.permissionmanager","com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
             Intent().setClassName("com.iqoo.secure","com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"),
@@ -157,6 +160,7 @@ private fun Context.vendorSettings(phone:Phone,power:Boolean){
                     },null){c.vendorSettings(phone,false)}
                     GuideRow(Icons.Rounded.BatteryChargingFull,"省电策略",if(phone.vivo)
                         "设置 → 电池 → 后台耗电管理 → 「${appName}」，允许后台耗电或后台高耗电。"
+                        else if(phone==Phone.OPPO)"在全部应用中找到「${appName}」，选择不优化。若找不到，请在设置里搜索「应用耗电管理」，允许后台活动。"
                         else "在「${appName}」的耗电管理中选择「无限制」或允许后台运行",null){c.vendorSettings(phone,true)}
                     GuideRow(Icons.Rounded.Lock,"后台任务锁定","减少一键清理时误关「${appName}」的情况",null,
                         if(showLock)"收起" else "看步骤"){showLock=!showLock}
